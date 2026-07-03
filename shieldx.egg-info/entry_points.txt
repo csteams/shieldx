@@ -1,0 +1,2 @@
+[console_scripts]
+shieldx = shieldx.cli.main:main
