@@ -3,8 +3,6 @@
 
 # ShieldX
 
-[![PyPI version](https://img.shields.io/pypi/v/shieldx.svg)](https://pypi.org/project/shieldx/)
-[![Python versions](https://img.shields.io/pypi/pyversions/shieldx.svg)](https://pypi.org/project/shieldx/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **LLM validation and safety framework**
@@ -76,7 +74,7 @@ pip install "shieldx[all]"
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourname/shieldx.git
+git clone https://github.com/csteams/shieldx.git
 cd shieldx
 
 # Install in editable mode with dev dependencies
@@ -363,7 +361,7 @@ python examples/basic.py
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/yourname/shieldx.git
+   git clone https://github.com/csteams/shieldx.git
    cd shieldx
    ```
 
@@ -541,4 +539,4 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 **Made with ❤️ by the ShieldX team**
 
-For questions, issues, or suggestions, please [open an issue](https://github.com/yourname/shieldx/issues).
+For questions, issues, or suggestions, please [open an issue](https://github.com/csteams/shieldx/issues).
