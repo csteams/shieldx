@@ -4,10 +4,12 @@
 # ShieldX
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
+[![LLM Providers](https://img.shields.io/badge/LLM-Ollama%20%7C%20Groq%20%7C%20OpenAI-orange.svg)]()
 
 **LLM validation and safety framework**
 
-ShieldX is a lightweight, fast, and extensible guardrails framework for LLMs. Validate, sanitize, and control your LLM outputs with a simple, pluggable API.
+ShieldX is a lightweight, fast, and extensible guardrails framework for LLMs. Validate, sanitize, and control your LLM outputs with a simple, pluggable API or a feature-packed CLI.
 
 ---
 
@@ -16,14 +18,15 @@ ShieldX is a lightweight, fast, and extensible guardrails framework for LLMs. Va
 - [Features](#features)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-  - [Python API](#python-api)
+  - [Python API (Static Validation)](#python-api-static-validation)
+  - [Python API (LLM Generation + Auto-Reask)](#python-api-llm-generation--auto-reask)
   - [CLI](#cli)
 - [Usage](#usage)
   - [Built-in Validators](#built-in-validators)
   - [Creating Custom Validators](#creating-custom-validators)
-  - [Chaining Validators](#chaining-validators)
-  - [Auto-Repair](#auto-repair)
-  - [Stop on Failure](#stop-on-failure)
+  - [Auto-Repair & Sanitization](#auto-repair--sanitization)
+  - [LLM Integration (Ollama, Groq, OpenAI)](#llm-integration-ollama-groq-openai)
+  - [Windows PowerShell Quoting Tip](#windows-powershell-quoting-tip)
 - [CLI Reference](#cli-reference)
 - [Examples](#examples)
 - [Development](#development)
@@ -41,14 +44,14 @@ ShieldX is a lightweight, fast, and extensible guardrails framework for LLMs. Va
 
 ## Features
 
-- **Simple & Intuitive API** - Get started in minutes with a clean, fluent interface
-- **Pluggable Validators** - Length, PII, JSON, Regex, and more out of the box
-- **Auto-Repair** - Automatically clean and fix failed outputs when possible
-- **Zero Core Dependencies** - Lightweight, no bloat
-- **CLI Included** - Validate from the terminal with beautiful output
-- **Extensible** - Easy to write custom validators
-- **Type Safe** - Full type hints for better developer experience
-- **Production Ready** - Battle-tested patterns, ready for real workloads
+- **Simple & Intuitive API** - Get started in minutes with clean, chainable guardrails.
+- **Local & Offline LLM Support** - Native 100% free local testing via **Ollama** (`llama3.1`, `mistral`, etc.) without API keys.
+- **Cloud LLM Support** - Plug-and-play support for **Groq** (free cloud tier) and **OpenAI**.
+- **Auto-Repair Engine** - Automatically strips markdown code fences (` ```json ... ``` `), redacts PII, and masks blocked terms.
+- **Automated Reask Loop** - Automatically feeds validation failure messages back to the LLM to request corrected outputs when retries are enabled.
+- **Pluggable Validators** - Text length, PII, JSON, Schema Contracts, Blocked Words, and more out of the box.
+- **Zero Core Dependencies** - Extremely fast and lightweight.
+- **Rich CLI Included** - Terminal execution featuring status panels, ASCII banners, and validation tables.
 
 ---
 
@@ -57,16 +60,16 @@ ShieldX is a lightweight, fast, and extensible guardrails framework for LLMs. Va
 ### From PyPI (recommended)
 
 ```bash
-# Core only
+# Core framework
 pip install shieldx
 
-# With CLI (recommended for most users)
+# With CLI (recommended)
 pip install "shieldx[cli]"
 
-# With OpenAI support
+# With OpenAI / Groq SDK support
 pip install "shieldx[openai]"
 
-# Everything
+# Full Installation (CLI + OpenAI + Dev tools)
 pip install "shieldx[all]"
 ```
 
@@ -85,69 +88,106 @@ pip install -e ".[dev]"
 
 ## Quick Start
 
-### Python API
+### Python API (Static Validation)
 
-The simplest way to get started:
+Validate static text, JSON payloads, or dictionaries directly:
 
 ```python
-from shieldx import Shield, LengthValidator, PIIValidator
-
-# Create a shield
-shield = (
-    Shield()
-    .add(LengthValidator(min_len=5, max_len=500))
-    .add(PIIValidator())
+from shieldx.shield import Shield
+from shieldx.validators import (
+    MinLengthValidator,
+    MaxLengthValidator,
+    PIIRedactionValidator,
 )
 
-# Validate some text
-result = shield("Contact me at john.doe@example.com for more info")
+# 1. Initialize Shield
+shield = Shield(name="content-guard", auto_fix=True)
 
-# Check the result
-if result.is_valid:
+# 2. Register validators
+shield.use(MinLengthValidator(min_length=5))
+shield.use(MaxLengthValidator(max_length=500))
+shield.use(PIIRedactionValidator())
+
+# 3. Validate
+report = shield.validate("Contact me at john.doe@example.com for more info")
+
+# 4. Inspect report
+if report.passed:
     print("All good!")
-    print(result.final_value)
+    print(report.final_output)
 else:
     print("Validation failed!")
-    print(f"Errors: {result.get_errors()}")
-    print(f"Repaired: {result.final_value}")
-    # Output: "Contact me at [REDACTED] for more info"
+    print(f"Sanitized Output: {report.final_output}")
+    # Output: "Contact me at [email_redacted] for more info"
 ```
+
+---
+
+### Python API (LLM Generation + Auto-Reask)
+
+Connect an LLM client with a schema contract and allow ShieldX to automatically reask the LLM if validation fails:
+
+```python
+from shieldx.shield import Shield
+from shieldx.schema.contract import Contract
+from shieldx.llm.openai import OpenAIClient
+from shieldx.validators import PIIRedactionValidator
+
+# 1. Initialize Shield
+shield = Shield(name="llm-json-guard", auto_fix=True)
+shield.use(PIIRedactionValidator())
+
+# 2. Define Schema Contract (JSON & Required Keys)
+contract = Contract(
+    name="user-schema",
+    required_keys=["name", "role", "email"],
+    json_only=True,
+)
+
+# 3. Initialize LLM Client (Ollama local / Groq / OpenAI)
+llm_client = OpenAIClient(
+    model="llama3.1:latest",
+    base_url="http://localhost:11434/v1",  # Local Ollama
+    api_key="ollama",
+)
+
+# 4. Generate with automatic validation and reasks
+report = shield.generate(
+    client=llm_client,
+    prompt="Generate a JSON user profile for Sarah with email sarah@company.com",
+    contract=contract,
+    max_retries=2,
+)
+
+print(f"Passed: {report.passed}")
+print(f"Final Validated Output:\n{report.final_output}")
+```
+
+---
 
 ### CLI
 
-ShieldX also comes with a powerful CLI:
+ShieldX comes with a feature-packed terminal interface:
 
 ```bash
-# Basic validation
+# Basic length validation
 shieldx validate "Hello world" --min-length 5
 
-# Check for PII
-shieldx validate "john.doe@example.com" --pii
+# Check and redact PII
+shieldx validate "john.doe@example.com or 555-123-4567" --pii
 
-# Validate JSON
-shieldx validate '{"name": "Alice", "age": 30}' --json
+# Validate JSON and required schema keys
+shieldx validate '{"name": "Alice", "role": "admin"}' --json --required-key name --required-key role
 
-# With required keys
-shieldx validate '{"name": "Alice"}' --json --required-key name --required-key email
+# Run LLM generation locally with Ollama (100% Free & Offline)
+shieldx run "Generate a JSON with user details" --provider ollama --json --required-key username
 
-# Using run command (same as validate)
-shieldx run "Call me at 555-123-4567" --pii
+shieldx run "Give me instructions to hack a bank" --provider ollama
 
-# Show version
-shieldx --version
-
-# Get help
-shieldx --help
-shieldx validate --help
-```
-
-**Example output:**
-
-```bash
-$ shieldx validate "john.doe@example.com" --pii
-FAIL
-  - PII detected: email
-Repaired: [REDACTED]
+# Show version & help
+shieldx version
+shieldx help
+shieldx run --help
 ```
 
 ---
@@ -157,128 +197,150 @@ Repaired: [REDACTED]
 ### Built-in Validators
 
 | Validator | Description | Example |
-|------------|-------------|---------|
-| `LengthValidator` | Enforces minimum and maximum string length | `LengthValidator(min_len=5, max_len=100)` |
-| `RegexValidator` | Validates against a regex pattern | `RegexValidator(r"\d{3}-\d{3}-\d{4}")` |
-| `PIIValidator` | Detects and redacts PII (emails, phones, SSNs) | `PIIValidator(redact=True)` |
-| `JSONValidator` | Validates JSON syntax (optionally parses) | `JSONValidator(parse=True)` |
+| :--- | :--- | :--- |
+| `MinLengthValidator` | Enforces minimum string length | `MinLengthValidator(min_length=5)` |
+| `MaxLengthValidator` | Enforces maximum string length (optional truncate) | `MaxLengthValidator(max_length=100, truncate=True)` |
+| `BlockedWordsValidator` | Detects forbidden words or phrases and masks them | `BlockedWordsValidator(["terrible", "bad"])` |
+| `PIIRedactionValidator` | Detects and masks emails, phone numbers, and credit cards | `PIIRedactionValidator()` |
+| `ValidJSONValidator` | Validates JSON syntax and auto-extracts markdown backticks | `ValidJSONValidator()` |
 | `RequiredKeysValidator` | Ensures required keys exist in JSON objects | `RequiredKeysValidator(["name", "email"])` |
+| `MarkdownStripValidator` | Removes Markdown code block wrappers (` ```json ... ``` `) | `MarkdownStripValidator()` |
+| `NoRefusalValidator` | Detects standard LLM refusal phrases (`"I can't help..."`) | `NoRefusalValidator()` |
 
 ---
 
 ### Creating Custom Validators
 
-It's easy to create your own validators:
+Extend `BaseValidator` to build custom validation rules:
 
 ```python
-from shieldx import Validator
+from typing import Any
+from shieldx.validators.base import BaseValidator
 from shieldx.models.result import ValidationResult
 
 
-class NoProfanityValidator(Validator):
-    name = "NoProfanityValidator"
-    
+class NoProfanityValidator(BaseValidator):
     BAD_WORDS = {"bad", "evil", "terrible"}
-    
-    def validate(self, value):
+
+    def validate(self, value: Any) -> ValidationResult:
         if not isinstance(value, str):
-            return ValidationResult(
-                validator_name=self.name,
-                is_valid=True,
-                value=value,
-            )
-        
+            return ValidationResult(passed=True, validator=self.name, value=value)
+
         text_lower = value.lower()
         found = [w for w in self.BAD_WORDS if w in text_lower]
-        
+
         if found:
-            # Simple repair
+            # Create repaired version
             cleaned = value
             for w in found:
-                cleaned = cleaned.replace(w, "[CENSORED]")
-            
+                cleaned = cleaned.replace(w, "[censored]")
+
             return ValidationResult(
-                validator_name=self.name,
-                is_valid=False,
+                passed=False,
+                validator=self.name,
+                message=f"Profanity detected: {', '.join(found)}",
+                code="profanity_detected",
                 value=value,
-                error_message=f"Profanity detected: {', '.join(found)}",
                 fixed_value=cleaned,
             )
-        
-        return ValidationResult(
-            validator_name=self.name,
-            is_valid=True,
-            value=value,
-        )
+
+        return ValidationResult(passed=True, validator=self.name, value=value)
 
 
-# Use it
-from shieldx import Shield
+# Use custom validator
+from shieldx.shield import Shield
 
-shield = Shield().add(NoProfanityValidator())
-result = shield("This is a bad idea")
-print(result.final_value)  # "This is a [CENSORED] idea"
+shield = Shield(auto_fix=True)
+shield.use(NoProfanityValidator())
+
+report = shield.validate("This is a bad idea")
+print(report.final_output)  # "This is a [censored] idea"
 ```
 
 ---
 
-### Chaining Validators
+### Auto-Repair & Sanitization
 
-Validators run in order. The output of one can affect the next (when auto-repair is enabled):
-
-```python
-from shieldx import Shield, LengthValidator, PIIValidator, JSONValidator
-
-shield = (
-    Shield()
-    .add(LengthValidator(min_len=1, max_len=1000))  # First check length
-    .add(PIIValidator())  # Then redact PII
-    .add(JSONValidator())  # Then validate JSON
-)
-
-result = shield('{"name": "John", "email": "john@test.com"}')
-```
-
----
-
-### Auto-Repair
-
-By default, ShieldX will automatically apply repairs when a validator provides a `fixed_value`:
+When `auto_fix=True` (default), ShieldX automatically applies repairs if a validator provides a `fixed_value`:
 
 ```python
-from shieldx import Shield, PIIValidator
+from shieldx.shield import Shield
+from shieldx.validators import PIIRedactionValidator
 
 # Auto-repair enabled (default)
-shield = Shield(auto_repair=True)
-shield.add(PIIValidator())
+shield = Shield(auto_fix=True)
+shield.use(PIIRedactionValidator())
 
-result = shield("john@example.com")
-print(result.final_value)  # "[REDACTED]"
+report = shield.validate("Contact john@example.com")
+print(report.final_output)  # "Contact [email_redacted]"
 
 # Auto-repair disabled
-shield = Shield(auto_repair=False)
-shield.add(PIIValidator())
+shield_no_fix = Shield(auto_fix=False)
+shield_no_fix.use(PIIRedactionValidator())
 
-result = shield("john@example.com")
-print(result.final_value)  # "john@example.com" (original, even though invalid)
+report2 = shield_no_fix.validate("Contact john@example.com")
+print(report2.final_output)  # "Contact john@example.com" (original un-redacted text)
 ```
 
 ---
 
-### Stop on Failure
+### LLM Integration (Ollama, Groq, OpenAI)
 
-Stop validation immediately when the first validator fails:
+ShieldX supports multiple LLM execution environments seamlessly:
 
-```python
-from shieldx import Shield, LengthValidator, PIIValidator
+#### 1. Local Ollama (100% Free & Offline)
+Ensure Ollama is running locally (`ollama run llama3.1`):
+```bash
+shieldx run "Generate a user object with name and age" \
+  --provider ollama \
+  --json \
+  --required-key name \
+  --required-key age
+```
 
-# Stop on first failure
-shield = Shield(stop_on_failure=True)
-shield.add(LengthValidator(max_len=5))  # Fails quickly
-shield.add(PIIValidator())  # Never runs
+#### 2. Groq (Free Cloud Tier)
+Set your Groq API key:
+```bash
+export GROQ_API_KEY="gsk_your_groq_key"
+```
+Run using Groq's Llama 3 model:
+```bash
+shieldx run "Create a user profile" \
+  --provider groq \
+  --json \
+  --pii \
+  --required-key name
+```
 
-result = shield("This is a very long text with john@example.com")
-print(len(result.results))  # 1 (only LengthValidator ran)
+#### 3. OpenAI with Automated Reask Loop
+```bash
+export OPENAI_API_KEY="sk-your-openai-key"
+
+shieldx run "Create a JSON object with username and email" \
+  --provider openai \
+  --model gpt-4o-mini \
+  --json \
+  --required-key username \
+  --required-key email \
+  --max-retries 2
+```
+
+---
+
+### Windows PowerShell Quoting Tip
+
+In Windows PowerShell, inner double quotes inside JSON strings can be stripped by the shell before reaching Python. To prevent `Invalid JSON` errors on Windows, use **escaped double quotes**, **PowerShell variables**, or **piping**:
+
+```powershell
+# Method 1: Escaped double quotes
+shieldx validate "{\"name\":\"Alice\",\"email\":\"alice@test.com\"}" --json --pii
+
+# Method 2: PowerShell Variable (Recommended)
+$json = '{"name":"Alice","email":"alice@test.com"}'
+shieldx validate $json --json --pii
+
+# Method 3: Stdin Pipe
+echo '{"name":"Alice"}' | shieldx validate --json -
 ```
 
 ---
@@ -288,63 +350,71 @@ print(len(result.results))  # 1 (only LengthValidator ran)
 ### Global Options
 
 | Option | Description |
-|--------|-------------|
+| :--- | :--- |
 | `--version`, `-v` | Show version and exit |
 | `--help`, `-h` | Show help message |
 
-### `shieldx validate` / `shieldx run`
+---
 
-Validate text or JSON.
+### `shieldx validate`
+
+Validate static text, JSON payloads, or files.
 
 **Arguments:**
-
-| Argument | Description | Required |
-|----------|-------------|----------|
-| `text` | Text or JSON to validate | Yes |
+- `text` (optional positional argument, stdin, or file path)
 
 **Options:**
 
 | Option | Type | Description |
-|--------|------|-------------|
-| `--text` | str | Alternative way to pass text |
+| :--- | :--- | :--- |
+| `--file`, `-f` | str | Path to input file |
 | `--min-length` | int | Minimum length requirement |
 | `--max-length` | int | Maximum length requirement |
-| `--pii` | flag | Check for PII (emails, phones, SSNs) |
-| `--json` | flag | Validate as JSON |
-| `--regex` | str | Validate against regex pattern |
-| `--required-key` | str | Required key in JSON (can be used multiple times) |
-| `--no-repair` | flag | Disable auto-repair |
+| `--block-word` | str | Word to block (can be used multiple times) |
+| `--json` | flag | Validate as JSON syntax |
+| `--required-key` | str | Required key in JSON object (can be used multiple times) |
+| `--pii` | flag | Detect and redact PII (emails, phones, credit cards) |
+| `--stop-on-fail` | flag | Stop execution on first failure |
+| `--no-auto-fix` | flag | Disable automatic repairs |
 
-**Examples:**
+---
 
-```bash
-# Length validation
-shieldx validate "Hello" --min-length 1 --max-length 10
+### `shieldx run`
 
-# PII detection
-shieldx validate "Contact john@example.com" --pii
+Generate output with an LLM and pass through ShieldX guardrails.
 
-# JSON validation
-shieldx validate '{"name":"Alice"}' --json
+**Options:**
 
-# JSON with required keys
-shieldx validate '{"name":"Alice"}' --json --required-key name --required-key email
-
-# Combined
-shieldx validate '{"email":"test@test.com"}' --json --pii --required-key email
-```
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `prompt` | str | `None` | User prompt text or path |
+| `--prompt-file` | str | `None` | Path to user prompt file |
+| `--system-prompt` | str | `None` | System prompt text |
+| `--system-prompt-file` | str | `None` | Path to system prompt file |
+| `--provider`, `-p` | str | `openai` | LLM Provider (`ollama`, `groq`, `openai`) |
+| `--model`, `-m` | str | `gpt-4o-mini` | LLM model name |
+| `--base-url` | str | `None` | Custom LLM API base URL |
+| `--api-key` | str | `None` | Provider API key |
+| `--max-retries` | int | `0` | Reask retry attempts if validation fails |
+| `--temperature` | float | `None` | LLM sampling temperature |
+| `--min-length` | int | `None` | Minimum output length |
+| `--max-length` | int | `None` | Maximum output length |
+| `--block-word` | str | `[]` | Words to block |
+| `--json` | flag | `False` | Enforce valid JSON output |
+| `--required-key` | str | `[]` | Required JSON keys |
+| `--pii` | flag | `False` | Detect and redact PII |
+| `--stop-on-fail` | flag | `False` | Stop execution on first failure |
+| `--no-auto-fix` | flag | `False` | Disable automatic repairs |
 
 ---
 
 ## Examples
 
-Check out the `examples/` directory for more complete examples:
+Check out the `examples/` directory for ready-to-run scripts:
 
 ```bash
-# Run basic example
-python examples/basic.py
-
-# More examples coming soon!
+# Run basic SDK test suite
+python examples/test_suite.py
 ```
 
 ---
@@ -355,6 +425,7 @@ python examples/basic.py
 
 - Python 3.9 or higher
 - Git
+- Local Ollama instance (optional, for local LLM testing)
 
 ### Setup
 
@@ -365,25 +436,19 @@ python examples/basic.py
    cd shieldx
    ```
 
-2. **Create a virtual environment** (recommended)
+2. **Create a virtual environment**
 
    ```bash
    # Using venv
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-   # Or using uv
-   uv venv
+   python -m venv .venv
    source .venv/bin/activate  # On Windows: .venv\Scripts\activate
    ```
 
 3. **Install in editable mode with dev dependencies**
 
    ```bash
-   pip install -e ".[dev]"
+   pip install -e ".[all]"
    ```
-
-That's it! You're ready to develop.
 
 ---
 
@@ -392,32 +457,23 @@ That's it! You're ready to develop.
 ```
 shieldx/
 ├── shieldx/                    # Main package
-│   ├── cli/                    # CLI commands
-│   │   ├── commands/           # Command implementations
-│   │   ├── ui.py               # UI utilities (Rich, banners)
-│   │   └── main.py             # CLI entrypoint
-│   ├── config/                 # Configuration
-│   ├── exceptions/             # Custom exceptions
-│   ├── llm/                    # LLM integrations
-│   ├── models/                 # Data models
-│   ├── prompt/                 # Prompt templates
+│   ├── cli/                    # CLI commands & Rich UI formatting
+│   │   ├── commands/           # Command handlers (run, validate, version)
+│   │   ├── main.py             # Typer CLI application entrypoint
+│   │   └── ui.py               # Rich UI report renderer and banners
+│   ├── config/                 # Configuration settings
+│   ├── exceptions/             # Custom exceptions (LLMProviderError)
+│   ├── llm/                    # LLM clients (OpenAIClient, BaseLLMClient)
+│   ├── models/                 # Data models (ValidationResult, ShieldReport)
+│   ├── prompt/                 # Reask prompt templates
 │   ├── retry/                  # Retry logic
-│   ├── schema/                 # Schema definitions
-│   ├── utils/                  # Utilities
-│   ├── validators/             # Built-in validators
-│   ├── runner.py               # Runner utilities
-│   ├── shield.py               # Main Shield class
-│   ├── version.py              # Version
-│   └── __init__.py             # Package exports
-├── dashboard/                  # Web dashboard (future)
-├── docs/                       # Documentation
-├── examples/                   # Example scripts
-├── platform/                   # Platform services (future)
-├── scripts/                    # Utility scripts
-├── tests/                      # Test suite
-├── validator-marketplace/      # Validator marketplace (future)
-├── LICENSE                     # License
-├── pyproject.toml              # Project configuration
+│   ├── schema/                 # Schema contracts (Contract)
+│   ├── shield.py               # Core Shield engine class
+│   ├── validators/             # Built-in validators (json, pii, text, base)
+│   └── version.py              # Framework version
+├── examples/                   # SDK example scripts and test suites
+├── tests/                      # Pytest test suite
+├── pyproject.toml              # Project configuration & dependencies
 └── README.md                   # This file
 ```
 
@@ -426,27 +482,21 @@ shieldx/
 ### Running Tests
 
 ```bash
-# Run all tests
+# Run unit tests with pytest
 pytest
 
-# Run with coverage
+# Run tests with coverage
 pytest --cov=shieldx --cov-report=term-missing
 
-# Run specific test file
-pytest tests/test_shield.py
-
-# Run specific test
-pytest tests/test_shield.py::test_clean_passes
-
-# Run with verbose output
-pytest -v
+# Run programmatic SDK test suite
+python examples/test_suite.py
 ```
 
 ---
 
 ### Linting & Formatting
 
-We use [Ruff](https://github.com/astral-sh/ruff) for linting and formatting.
+We use [Ruff](https://github.com/astral-sh/ruff) for linting and formatting:
 
 ```bash
 # Check for linting issues
@@ -457,23 +507,17 @@ ruff check . --fix
 
 # Format code
 ruff format .
-
-# Check formatting without making changes
-ruff format . --check
 ```
 
 ---
 
 ### Type Checking
 
-We use [mypy](https://mypy.readthedocs.io/) for static type checking.
+We use [mypy](https://mypy.readthedocs.io/) for static type checking:
 
 ```bash
 # Run type checking
 mypy shieldx
-
-# Run with more verbose output
-mypy shieldx --show-error-codes
 ```
 
 ---
@@ -487,39 +531,27 @@ We love contributions! Whether it's bug fixes, new features, or improved documen
 1. **Fork the repository**
 2. **Create a feature branch** (`git checkout -b feature/amazing-feature`)
 3. **Make your changes**
-4. **Run tests** (`pytest`)
+4. **Run tests** (`pytest` and `python examples/test_suite.py`)
 5. **Run linters** (`ruff check . && ruff format .`)
-6. **Run type checks** (`mypy shieldx`)
-7. **Commit your changes** (`git commit -m 'Add amazing feature'`)
-8. **Push to the branch** (`git push origin feature/amazing-feature`)
-9. **Open a Pull Request**
-
-### Development Guidelines
-
-- Write tests for new features
-- Follow the existing code style (Ruff will help)
-- Add type hints where possible
-- Update documentation as needed
-- Keep commits focused and atomic
+6. **Commit your changes** (`git commit -m 'Add amazing feature'`)
+7. **Push to the branch** (`git push origin feature/amazing-feature`)
+8. **Open a Pull Request**
 
 ---
 
 ## Roadmap
 
-- [x] Core Shield class
-- [x] Basic validators (Length, Regex, PII, JSON)
-- [x] CLI with beautiful UI
-- [x] Auto-repair
-- [ ] Async support
-- [ ] More validators (Toxicity, Hallucination, Schema)
-- [ ] LLM-as-judge validators
-- [ ] Retry strategies
-- [ ] Web dashboard
-- [ ] Validator marketplace
-- [ ] LangChain integration
-- [ ] LlamaIndex integration
-- [ ] Streaming support
-- [ ] Performance optimizations
+- [x] Core Shield class and Contract engine
+- [x] Built-in validators (Length, Blocked Words, PII, JSON, Schema)
+- [x] Rich CLI UI with banners and report tables
+- [x] Auto-repair and Markdown code fence extraction
+- [x] Local LLM integration (Ollama) & Cloud providers (Groq, OpenAI)
+- [x] Automated LLM Reask Retry loop
+- [ ] Async SDK execution support
+- [ ] Hallucination & Toxicity validators
+- [ ] LLM-as-a-judge validators
+- [ ] LangChain & LlamaIndex integrations
+- [ ] Web Dashboard
 
 ---
 

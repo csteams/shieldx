@@ -3,9 +3,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import List, Optional
-
+from shieldx.validators.markdown import MarkdownStripValidator
+from shieldx.validators.refusal import RefusalDetectorValidator
 from shieldx.cli.ui import console, print_banner, print_error, render_report
-from shieldx.llm.openai import OpenAIClient
 from shieldx.schema.contract import Contract
 from shieldx.shield import Shield
 from shieldx.validators.json import RequiredKeysValidator, ValidJSONValidator
@@ -15,6 +15,26 @@ from shieldx.validators.text import (
     MaxLengthValidator,
     MinLengthValidator,
 )
+
+
+def _get_llm_client(provider: str, model: str, api_key: Optional[str] = None, **kwargs):
+    """
+    Get LLM client based on provider.
+    """
+    if provider == "ollama":
+        from shieldx.llm.ollama import OllamaClient
+        return OllamaClient(model=model, **kwargs)
+    
+    elif provider == "openai":
+        from shieldx.llm.openai import OpenAIClient
+        return OpenAIClient(api_key=api_key, model=model, **kwargs)
+    
+    elif provider == "groq":
+        from shieldx.llm.openai import OpenAIClient
+        return OpenAIClient(api_key=api_key, model=model, **kwargs)
+    
+    else:
+        raise ValueError(f"Unknown provider: {provider}. Use: ollama, openai, groq")
 
 
 def _read_text_or_file(
@@ -37,7 +57,8 @@ def run_command(
     system_prompt: Optional[str] = None,
     system_prompt_file: Optional[str] = None,
     api_key: Optional[str] = None,
-    model: str = "gpt-4o-mini",
+    model: str = "llama3.1",
+    provider: str = "ollama",
     max_retries: int = 0,
     temperature: Optional[float] = None,
     min_length: Optional[int] = None,
@@ -60,11 +81,27 @@ def run_command(
         print_error(str(exc))
         return 1
 
-    resolved_api_key = api_key or os.getenv("OPENAI_API_KEY")
-    if not resolved_api_key:
-        print_error("Missing OpenAI API key. Use --api-key or set OPENAI_API_KEY.")
+    # Get API key for non-Ollama providers
+    resolved_api_key = api_key
+    if provider != "ollama":
+        resolved_api_key = resolved_api_key or os.getenv(f"{provider.upper()}_API_KEY") or os.getenv("OPENAI_API_KEY")
+        if not resolved_api_key:
+            print_error(f"Missing API key for {provider}. Use --api-key or set {provider.upper()}_API_KEY.")
+            return 1
+
+    # Build LLM kwargs
+    llm_kwargs = {}
+    if temperature is not None:
+        llm_kwargs["temperature"] = temperature
+
+    # Get LLM client based on provider
+    try:
+        client = _get_llm_client(provider, model, resolved_api_key, **llm_kwargs)
+    except Exception as exc:
+        print_error(str(exc))
         return 1
 
+    # Setup Shield
     shield = Shield(
         name="shieldx-run",
         auto_fix=not no_auto_fix,
@@ -83,13 +120,19 @@ def run_command(
     if redact_pii:
         shield.use(PIIRedactionValidator())
 
-    # Optional direct validators
-    # Contract will also apply JSON/required-key validators automatically
+    shield.use(RefusalDetectorValidator())
+
+    if require_json or required_keys:
+        shield.use(MarkdownStripValidator())
+    
     if require_json and not required_keys:
         shield.use(ValidJSONValidator())
 
     if required_keys and not require_json:
         shield.use(RequiredKeysValidator(required_keys))
+
+    if require_json or required_keys:
+        shield.use(MarkdownStripValidator())
 
     contract = None
     if require_json or required_keys:
@@ -99,14 +142,9 @@ def run_command(
             json_only=(require_json or bool(required_keys)),
         )
 
-    client = OpenAIClient(api_key=resolved_api_key, model=model)
-
-    kwargs = {}
-    if temperature is not None:
-        kwargs["temperature"] = temperature
-
     try:
         print_banner()
+        console.print(f"[bold cyan]Provider:[/bold cyan] {provider} | [bold cyan]Model:[/bold cyan] {model}")
         with console.status("[bold cyan]Generating, validating, and repairing if needed...[/bold cyan]", spinner="dots"):
             report = shield.generate(
                 client=client,
@@ -114,7 +152,6 @@ def run_command(
                 system_prompt=final_system_prompt,
                 contract=contract,
                 max_retries=max_retries,
-                **kwargs,
             )
 
         render_report(report)
