@@ -7,7 +7,6 @@ from typing import List, Optional
 
 import typer
 from rich.console import Console
-from rich.prompt import Prompt
 
 from shieldx.cli.commands import run_command, validate_command, version_command
 from shieldx.cli.ui import print_banner
