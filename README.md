@@ -551,7 +551,7 @@ We love contributions! Whether it's bug fixes, new features, or improved documen
 - [ ] Hallucination & Toxicity validators
 - [ ] LLM-as-a-judge validators
 - [ ] LangChain & LlamaIndex integrations
-- [ ] Web Dashboard
+- [x] Web Dashboard
 
 ---
 
