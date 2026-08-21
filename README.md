@@ -2,7 +2,7 @@
 ---
 
 # ShieldX
-
+![Version](https://img.shields.io/badge/version-v0.1.0-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![LLM Providers](https://img.shields.io/badge/LLM-Ollama%20%7C%20Groq%20%7C%20OpenAI-orange.svg)]()
